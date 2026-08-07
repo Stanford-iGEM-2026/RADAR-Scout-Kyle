@@ -118,12 +118,6 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
     { pop: 'Pathogenic', P: gene.act_P, off: null },
     ...offPops.map((o) => ({ pop: o.label, P: null, off: gene[o.key] })),
   ]
-  const offValues = offPops.map((o) => gene[o.key]).filter((v) => typeof v === 'number')
-  const worstOff = offValues.length ? Math.max(...offValues) : null
-  const worstOffPop =
-    offValues.length
-      ? offPops[offPops.findIndex((o) => gene[o.key] === worstOff)]?.label
-      : '—'
 
   // (c) abundance-vs-specificity scatter for ALL genes.
   // Plot the calibration-independent axes the Consensus ranking actually uses:
@@ -153,12 +147,25 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
   const others = scatterData.filter((d) => !d.selected)
   const selPoint = scatterData.filter((d) => d.selected)
 
-  // (d) off-target view: on-target vs worst-case off-target.
+  // (d) off-target view: on-target vs worst-case off-target, in ABSOLUTE TPM.
+  // This used to plot Hill activations (act_P vs act_H/act_B). Those ride on the
+  // sigmoid, which flattens real differences — cardiac POSTN is 2.1x higher in the
+  // pathogenic compartment (525 vs 244 TPM) but its activations are 0.187 vs 0.171,
+  // i.e. 1.09x, which reads as "no separation". TPM is calibration-free and honest.
+  const offTpmCandidates = [
+    { label: 'Healthy same cell type', v: gene.tpm_H },
+    { label: 'Bystander cell types', v: gene.tpm_B },
+  ].filter((x) => typeof x.v === 'number')
+  const worstOffTpm = offTpmCandidates.length ? Math.max(...offTpmCandidates.map((x) => x.v)) : null
+  const worstOffTpmLabel =
+    offTpmCandidates.find((x) => x.v === worstOffTpm)?.label ?? '—'
+  const offTargetRatio =
+    gene.tpm_P != null && worstOffTpm ? gene.tpm_P / Math.max(worstOffTpm, 1e-9) : null
   const offTarget = [
     {
       name: gene.gene,
-      onTarget: gene.act_P,
-      offTarget: worstOff,
+      onTarget: gene.tpm_P,
+      offTarget: worstOffTpm,
     },
   ]
 
@@ -445,29 +452,37 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
         {/* (d) off-target view */}
         <ChartCard
           title="Off-target check"
-          sub={`on-target vs worst off-target — worst is ${worstOffPop}`}
+          sub={`Absolute abundance (TPM) — worst off-target is ${worstOffTpmLabel}`}
           filename={`${gene.gene}_off_target`}
           legend={
             <>
               <span className="lk">
-                <Swatch color={COLORS.crimson} /> On-target act_P
+                <Swatch color={COLORS.crimson} /> Pathogenic cells (TPM)
               </span>
               <span className="lk">
-                <Swatch color={COLORS.teal} /> Worst off-target
+                <Swatch color={COLORS.teal} /> Worst off-target (TPM)
               </span>
             </>
           }
-          note="Compact leakage view: the taller the crimson over teal, the cleaner the target."
+          note={offTargetRatio ? `${gene.gene} is ${offTargetRatio.toFixed(1)}x more abundant in pathogenic cells than in the worst off-target population. Absolute TPM from our own cohorts — no activation model involved, so nothing here depends on the uncalibrated Hill curve.` : "Absolute abundance in pathogenic vs worst off-target population."}
         >
           <ResponsiveContainer width="100%" height={210}>
             <BarChart data={offTarget} margin={{ top: 8, right: 12, bottom: 4, left: -12 }}>
               <CartesianGrid vertical={false} stroke={COLORS.border} />
               <XAxis dataKey="name" tick={{ fontSize: 12, fontStyle: 'italic' }} stroke={COLORS.border} />
-              <YAxis domain={[0, 1]} tick={{ fontSize: 11 }} stroke={COLORS.border} />
-              <Tooltip content={<ActTooltip />} cursor={{ fill: 'rgba(0,0,0,0.03)' }} />
+              <YAxis
+                tick={{ fontSize: 11 }}
+                stroke={COLORS.border}
+                width={64}
+                tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v))}
+              />
+              <Tooltip
+                cursor={{ fill: 'rgba(0,0,0,0.03)' }}
+                formatter={(v, n) => [`${Number(v).toLocaleString()} TPM`, n]}
+              />
               <Bar
                 dataKey="onTarget"
-                name="On-target"
+                name="Pathogenic (TPM)"
                 fill={COLORS.crimson}
                 radius={[2, 2, 0, 0]}
                 isAnimationActive={false}
@@ -475,7 +490,7 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
               />
               <Bar
                 dataKey="offTarget"
-                name="Worst off-target"
+                name="Worst off-target (TPM)"
                 fill={COLORS.teal}
                 radius={[2, 2, 0, 0]}
                 isAnimationActive={false}

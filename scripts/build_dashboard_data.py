@@ -32,6 +32,21 @@ def add_dss(df):
     return df
 
 
+def add_tpm(df):
+    """Absolute abundance in TPM alongside the CP10k means (TPM = CP10k x 100).
+
+    TPM is the unit published ADAR-sensor activation thresholds are quoted in
+    (~10-50 TPM), so it is the only abundance column a reader can compare against
+    the literature without knowing our normalisation. Calibration-free: unlike
+    act_P/act_H/act_B it does not pass through the Hill curve.
+    """
+    df = df.copy()
+    for src, dst in (("mean_P", "tpm_P"), ("mean_H", "tpm_H"), ("mean_B", "tpm_B")):
+        if src in df.columns:
+            df[dst] = (df[src].astype(float) * 100.0).round(1)
+    return df
+
+
 def _source_label(meta):
     """Human-readable provenance for a cohort pill (GEO accession vs CELLxGENE)."""
     src = str(meta.get("source", "") or "")
@@ -77,6 +92,7 @@ def emit_disease(name, disease, cell_type, cohort=None):
         print(f"  [skip {name}] no racs parquet")
         return None
     df = add_dss(pd.read_parquet(p))
+    df = add_tpm(df)
     df = df[df["RACS"].notna()].sort_values("RACS", ascending=False)
     fl = df.select_dtypes("float").columns
     df[fl] = df[fl].round(4)
@@ -154,8 +170,7 @@ def pool_cohorts(keys, target_priority=("spec_score", "DSS", "RACS")):
                     if g in t.index and c in t.columns and pd.notna(t.loc[g, c])]
             if vals:
                 rec[c] = round(float(np.mean(vals)), 4)
-        # Absolute abundance in TPM (= CP10k x 100), the unit published ADAR-sensor
-        # activation thresholds are quoted in. Available for every gene of every organ.
+        # Absolute abundance in TPM (= CP10k x 100) — same convention as add_tpm().
         for src, dst in (("mean_P", "tpm_P"), ("mean_H", "tpm_H"), ("mean_B", "tpm_B")):
             if src in rec and rec[src] is not None:
                 rec[dst] = round(float(rec[src]) * 100.0, 1)
