@@ -1,7 +1,6 @@
 import {
   BarChart,
   Bar,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -14,43 +13,27 @@ import {
   LabelList,
 } from 'recharts'
 import ChartCard from './ChartCard'
+import TpmProvenance from './TpmProvenance'
 import { COLORS, fmt, hasCol } from '../lib/utils'
 
-// Off-target populations that may appear alongside the pathogenic act_P.
-const OFF_POPS = [
-  { key: 'act_H', label: 'Healthy' },
-  { key: 'act_B', label: 'Background' },
-  { key: 'act_R', label: 'Related' },
-]
-
 // ---- custom tooltips (editorial, no recharts default chrome) -------------- //
-function BreakdownTooltip({ active, payload }) {
+// Reports both measured quantities for a population: how much message is there,
+// and in what share of the cells it is present at all.
+function AbundanceTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null
-  const p = payload[0].payload
-  return (
-    <div className="rc-tooltip">
-      <div className="tt-title">{p.name}</div>
-      <div className="tt-row">
-        <span className="tt-k">value</span>
-        <span>{fmt(p.value, 3)}</span>
-      </div>
-    </div>
-  )
-}
-
-function ActTooltip({ active, payload, label }) {
-  if (!active || !payload?.length) return null
+  const row = payload[0].payload
+  const tpm = row.on ?? row.off
   return (
     <div className="rc-tooltip">
       <div className="tt-title">{label}</div>
-      {payload.map((s) => (
-        <div className="tt-row" key={s.dataKey}>
-          <span className="tt-k" style={{ color: s.color }}>
-            {s.name}
-          </span>
-          <span>{fmt(s.value, 3)}</span>
-        </div>
-      ))}
+      <div className="tt-row">
+        <span className="tt-k">Abundance</span>
+        <span>{tpm == null ? '—' : `${Math.round(tpm).toLocaleString()} TPM`}</span>
+      </div>
+      <div className="tt-row">
+        <span className="tt-k">Cells expressing</span>
+        <span>{row.det == null ? '—' : `${fmt(row.det, 1)}%`}</span>
+      </div>
     </div>
   )
 }
@@ -85,22 +68,12 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
       <div className="detail-empty">
         <p style={{ margin: 0, fontSize: 15 }}>Select a gene to inspect its target profile.</p>
         <p className="muted" style={{ marginTop: 8, fontSize: 13 }}>
-          Cross-cohort reproducibility, RACS breakdown, therapeutic-window activation, and where
-          the gene sits in detection-difference vs fold-change space.
+          Cross-cohort reproducibility, measured abundance by population, and where the gene
+          sits in detection-difference vs fold-change space.
         </p>
       </div>
     )
   }
-
-  // (a) RACS breakdown: the multiplicative factors present for this disease,
-  // RACS highlighted. Repro is absent for some cohorts — omit it there.
-  const breakdown = [
-    { name: 'Sep', value: gene.Sep, kind: 'comp' },
-    { name: 'Feas', value: gene.Feas, kind: 'comp' },
-    { name: 'Repro', value: gene.Repro, kind: 'comp' },
-    { name: '1 − OffMax', value: gene.OffMax != null ? 1 - gene.OffMax : undefined, kind: 'comp' },
-    { name: 'RACS', value: gene.RACS, kind: 'racs' },
-  ].filter((b) => b.value !== undefined && b.value !== null)
 
   // per-cohort reproducibility: percentile rank of this gene in each pooled cohort
   const perCohort = gene.per_cohort && typeof gene.per_cohort === 'object' ? gene.per_cohort : null
@@ -111,13 +84,19 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
         .sort((a, b) => b.pct - a.pct)
     : []
 
-  // (b) per-population activation (therapeutic window). Only the off-target
-  // populations actually present in this disease are shown.
-  const offPops = OFF_POPS.filter((o) => gene[o.key] !== undefined && gene[o.key] !== null)
-  const activation = [
-    { pop: 'Pathogenic', P: gene.act_P, off: null },
-    ...offPops.map((o) => ({ pop: o.label, P: null, off: gene[o.key] })),
-  ]
+  // (b) per-population abundance. This slot used to plot Hill activations
+  // (act_P / act_H / act_B). Those are outputs of a curve whose parameters were
+  // never fit to our data, and they carry a stale operating point, so they were
+  // replaced by the measured quantities they were derived from: absolute TPM and
+  // the fraction of cells expressing the gene at all.
+  const POPS = [
+    { key: 'P', label: 'Pathogenic', tpm: gene.tpm_P, det: gene.detect_P, on: true },
+    { key: 'H', label: 'Healthy, same cell type', tpm: gene.tpm_H, det: gene.detect_H },
+    { key: 'B', label: 'Bystander cell types', tpm: gene.tpm_B, det: gene.detect_B },
+  ].filter((x) => typeof x.tpm === 'number')
+  const abundance = POPS.map((x) => ({
+    pop: x.label, on: x.on ? x.tpm : null, off: x.on ? null : x.tpm, det: x.det,
+  }))
 
   // (c) abundance-vs-specificity scatter for ALL genes.
   // Plot the calibration-independent axes the Consensus ranking actually uses:
@@ -197,12 +176,12 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
       <div className="detail-header">
         <div className="detail-title">
           <h2>{gene.gene}</h2>
-          <div className="detail-racs">
-            <span className="num">
-              {gene.RCS != null ? fmt(gene.RCS, 1) : fmt(gene.RACS, 3)}
-            </span>
-            <span className="cap">{gene.RCS != null ? 'Consensus' : 'RACS'}</span>
-          </div>
+          {gene.RCS != null ? (
+            <div className="detail-racs">
+              <span className="num">{fmt(gene.RCS, 1)}</span>
+              <span className="cap">Consensus</span>
+            </div>
+          ) : null}
           <span className="rank-badge">Rank #{rank}</span>
           {gene.confidence ? (
             <span
@@ -241,12 +220,6 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
             <div className="kv">
               <span className="k">P(top 10)</span>
               <span className="v">{fmt(gene.p_top10, 2)}</span>
-            </div>
-          ) : null}
-          {gene.RACS != null ? (
-            <div className="kv">
-              <span className="k">RACS</span>
-              <span className="v" style={{ color: COLORS.crimson }}>{fmt(gene.RACS, 3)}</span>
             </div>
           ) : null}
           {gene.DSS != null ? (
@@ -294,84 +267,38 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
       ) : null}
 
       <div className="charts-grid">
-        {/* (a) RACS breakdown */}
+        {/* (b) per-population abundance — measured, not modelled */}
         <ChartCard
-          title="RACS breakdown"
-          sub="Multiplicative factors"
-          filename={`${gene.gene}_racs_breakdown`}
-          note="RACS = Sep · Feas · Repro · (1 − OffMax). Teal = components; crimson = composite."
-        >
-          <ResponsiveContainer width="100%" height={210}>
-            <BarChart
-              data={breakdown}
-              layout="vertical"
-              margin={{ top: 4, right: 44, bottom: 4, left: 8 }}
-              barCategoryGap={8}
-            >
-              <CartesianGrid horizontal={false} stroke={COLORS.border} />
-              <XAxis type="number" domain={[0, 1]} tick={{ fontSize: 11 }} stroke={COLORS.border} />
-              <YAxis
-                type="category"
-                dataKey="name"
-                width={78}
-                tick={{ fontSize: 12 }}
-                stroke={COLORS.border}
-              />
-              <Tooltip content={<BreakdownTooltip />} cursor={{ fill: 'rgba(0,0,0,0.03)' }} />
-              <Bar dataKey="value" radius={[0, 2, 2, 0]} isAnimationActive={false}>
-                {breakdown.map((d) => (
-                  <Cell key={d.name} fill={d.kind === 'racs' ? COLORS.crimson : COLORS.teal} />
-                ))}
-                <LabelList
-                  dataKey="value"
-                  position="right"
-                  formatter={(v) => fmt(v, 2)}
-                  style={{ fontSize: 11, fill: COLORS.muted }}
-                />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        {/* (b) per-population activation */}
-        <ChartCard
-          title="Per-population activation"
-          sub={`therapeutic window · k_op = ${fmt(gene.k_op, 1)}`}
-          filename={`${gene.gene}_activation_window`}
+          title="Abundance by population"
+          sub="Absolute TPM · measured, not modelled"
+          filename={`${gene.gene}_abundance_by_population`}
           legend={
             <>
               <span className="lk">
                 <Swatch color={COLORS.crimson} /> Pathogenic (on-target)
               </span>
               <span className="lk">
-                <Swatch color={COLORS.teal} /> Off-target (healthy / related)
+                <Swatch color={COLORS.teal} /> Off-target populations
               </span>
             </>
           }
-          note="A wide gap (crimson high, teal low) is the therapeutic window RADAR exploits."
+          note={`Bars are absolute abundance in TPM. The tooltip also reports the share of cells in which ${gene.gene} is detected at all, which is what a thresholded sensor actually responds to.`}
         >
           <ResponsiveContainer width="100%" height={210}>
-            <BarChart data={activation} margin={{ top: 8, right: 12, bottom: 4, left: -12 }}>
+            <BarChart data={abundance} margin={{ top: 8, right: 12, bottom: 4, left: -4 }}>
               <CartesianGrid vertical={false} stroke={COLORS.border} />
-              <XAxis dataKey="pop" tick={{ fontSize: 12 }} stroke={COLORS.border} />
-              <YAxis domain={[0, 1]} tick={{ fontSize: 11 }} stroke={COLORS.border} />
-              <Tooltip content={<ActTooltip />} cursor={{ fill: 'rgba(0,0,0,0.03)' }} />
-              <Bar
-                dataKey="P"
-                name="On-target"
-                fill={COLORS.crimson}
-                radius={[2, 2, 0, 0]}
-                isAnimationActive={false}
-                maxBarSize={64}
+              <XAxis dataKey="pop" tick={{ fontSize: 11 }} stroke={COLORS.border} interval={0} />
+              <YAxis
+                tick={{ fontSize: 11 }}
+                stroke={COLORS.border}
+                width={58}
+                tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v))}
               />
-              <Bar
-                dataKey="off"
-                name="Off-target"
-                fill={COLORS.teal}
-                radius={[2, 2, 0, 0]}
-                isAnimationActive={false}
-                maxBarSize={64}
-              />
+              <Tooltip content={<AbundanceTooltip />} cursor={{ fill: 'rgba(0,0,0,0.03)' }} />
+              <Bar dataKey="on" name="Pathogenic" fill={COLORS.crimson} stackId="a"
+                   isAnimationActive={false} maxBarSize={64} />
+              <Bar dataKey="off" name="Off-target" fill={COLORS.teal} stackId="a"
+                   isAnimationActive={false} maxBarSize={64} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
@@ -484,7 +411,7 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
                 dataKey="onTarget"
                 name="Pathogenic (TPM)"
                 fill={COLORS.crimson}
-                radius={[2, 2, 0, 0]}
+                radius={[0, 0, 0, 0]}
                 isAnimationActive={false}
                 maxBarSize={70}
               />
@@ -492,7 +419,7 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
                 dataKey="offTarget"
                 name="Worst off-target (TPM)"
                 fill={COLORS.teal}
-                radius={[2, 2, 0, 0]}
+                radius={[0, 0, 0, 0]}
                 isAnimationActive={false}
                 maxBarSize={70}
               />
@@ -520,6 +447,9 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
                 ))}
               </tbody>
             </table>
+          </div>
+          <div style={{ padding: '0 14px 14px' }}>
+            <TpmProvenance />
           </div>
         </div>
       ) : null}

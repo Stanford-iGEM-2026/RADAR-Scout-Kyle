@@ -1,3 +1,5 @@
+import { MAGIC_KEY } from '../lib/utils'
+
 // Slim top header: title, disease selector (one option per disease, pooled),
 // gene search, a stats strip, and a compact list of the pooled cohorts so users
 // can see what went into the consensus ranking.
@@ -26,7 +28,6 @@ export default function Header({
           <h1>
             RADAR<span className="accent">·</span>Scout
           </h1>
-          <span className="tagline">RNA sensor target discovery · organ fibrosis</span>
         </div>
         <div className="controls">
           <div className="control">
@@ -42,6 +43,8 @@ export default function Header({
                   {optLabel(d)}
                 </option>
               ))}
+              <option disabled>──────────</option>
+              <option value={MAGIC_KEY}>★ Magic Bullet · cross-organ convergence</option>
             </select>
           </div>
           <div className="control">
@@ -59,6 +62,7 @@ export default function Header({
         </div>
       </div>
 
+      {activeKey === MAGIC_KEY ? null : (
       <div className="stats-strip">
         <div className="stat">
           <span className="value" style={{ textTransform: 'capitalize' }}>
@@ -90,8 +94,9 @@ export default function Header({
           <span className="label">Donors · background</span>
         </div>
       </div>
+      )}
 
-      {cohorts.length ? (
+      {cohorts.length && activeKey !== MAGIC_KEY ? (
         <div className="cohort-strip">
           <span className="cohort-lead">Cohorts</span>
           {cohorts.map((c) => (

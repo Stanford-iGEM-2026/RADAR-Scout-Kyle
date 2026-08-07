@@ -23,7 +23,7 @@ export default function FormulaPanel({ rankMetric }) {
             padding: '10px 12px',
             background: '#fafafa',
             border: `1px solid ${COLORS.border}`,
-            borderRadius: 4,
+            borderRadius: 0,
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             fontSize: 12.5,
             color: COLORS.ink,

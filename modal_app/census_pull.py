@@ -852,6 +852,149 @@ def ingest_and_score_geo(gse: str = "GSE163973", disease_label: str = "keloid",
 
 
 @app.function(image=image, volumes={DATA: vol}, timeout=9000, memory=131072, cpu=8.0)
+def codetect_h5ad(
+    url: str = "",
+    out_name: str = "",
+    cohort_key: str = "",
+    disease_label: str = "",
+    control_label: str = "normal",
+    disease_col: str = "disease",
+    celltype_col: str = "cell_type",
+    donor_col: str = "donor_id",
+    fibroblast_labels: str = "fibroblast,myofibroblast",
+    top_k: int = 30,
+    max_cells_per_pop: int = 60000,
+) -> dict:
+    """Emit a per-CELL detection matrix for a cohort's top candidate genes.
+
+    AND-gating asks a question the scored tables cannot answer. They store only
+    marginal detection rates (detect_P, detect_H, detect_B), and combining those
+    would require assuming the genes fire independently. Fibrosis programme genes
+    are strongly co-regulated, so that assumption is badly wrong and would invent
+    a specificity gain that does not exist.
+
+    The honest route is to go back to the cells. This writes a compact boolean
+    matrix — one row per cell, one uint8 column per candidate gene, plus the
+    population and donor labels — from which every pair and triple combination can
+    be evaluated locally, exactly, and as often as we like without paying for the
+    ingest again.
+
+    Detection is >= 1 UMI, matching the detect_* convention used by the scorer.
+    """
+    import os
+    import urllib.request
+
+    import numpy as np
+    import pandas as pd
+    import scanpy as sc
+
+    key = cohort_key or out_name
+    rp = f"{DATA}/{key}_racs.parquet"
+    if not os.path.exists(rp):
+        raise RuntimeError(f"no scored table for {key}; score the cohort before profiling it")
+    scored = pd.read_parquet(rp)
+    metric = next((m for m in ("spec_score", "DSS", "RACS") if m in scored.columns), None)
+    if metric is None:
+        raise RuntimeError(f"{key} has no rankable metric")
+    cand = (scored[scored[metric].notna()]
+            .sort_values(metric, ascending=False)
+            .drop_duplicates("gene")
+            .head(int(top_k))["gene"].astype(str).tolist())
+    print(f"[{key}] top-{len(cand)} by {metric}: {cand[:10]}")
+
+    fib = [s.strip().lower() for s in fibroblast_labels.split(",") if s.strip()]
+    cache = f"{DATA}/_h5ad_cache"
+    os.makedirs(cache, exist_ok=True)
+    path = f"{cache}/{url.rstrip('/').split('/')[-1]}"
+    if not os.path.exists(path):
+        print(f"downloading {url}")
+        urllib.request.urlretrieve(url, path)
+        vol.commit()
+    else:
+        print(f"[cache hit] {path}")
+    adata = sc.read_h5ad(path)
+    print(f"[loaded] {adata.n_obs} cells x {adata.n_vars} genes")
+
+    def pick(col, *alts):
+        for c in (col, *alts):
+            if c in adata.obs.columns:
+                return c
+        raise RuntimeError(f"none of {(col,)+alts} in obs: {list(adata.obs.columns)}")
+
+    dcol = pick(disease_col, "disease", "condition", "Diagnosis", "diagnosis", "status")
+    ccol = pick(celltype_col, "cell_type", "celltype", "cell_type_annotation", "CellType", "author_cell_type")
+    ncol = pick(donor_col, "donor_id", "donor", "individual", "patient", "subject", "sampleID", "orig.ident")
+    dz = adata.obs[dcol].astype(str).str.lower()
+    ct = adata.obs[ccol].astype(str).str.lower()
+    is_fib = ct.apply(lambda s: any(f in s for f in fib)).to_numpy()
+    is_dz = dz.str.contains(disease_label.lower(), na=False).to_numpy()
+    is_ctrl = dz.str.contains(control_label.lower(), na=False).to_numpy()
+    print(f"[cols] disease={dcol} celltype={ccol} donor={ncol}")
+    print(f"[disease values] {dz.value_counts().head(12).to_dict()}")
+    print(f"[celltype values] {ct.value_counts().head(30).to_dict()}")
+    print(f"[match] fib={int(is_fib.sum())} disease={int(is_dz.sum())} control={int(is_ctrl.sum())}")
+    if not is_fib.any() or not is_dz.any():
+        raise RuntimeError(
+            f"label mismatch — fibroblast_labels={fib} matched {int(is_fib.sum())} cells, "
+            f"disease_label='{disease_label}' matched {int(is_dz.sum())}. "
+            f"Available cell types: {sorted(ct.unique())[:40]}. "
+            f"Available disease values: {sorted(dz.unique())}")
+
+    pop = np.full(adata.n_obs, "", dtype=object)
+    pop[is_fib & is_dz] = "P"
+    pop[is_fib & is_ctrl] = "H"
+    pop[~is_fib & is_dz] = "B"
+    rng = np.random.default_rng(0)
+    keep = []
+    for lab in ("P", "H", "B"):
+        idx = np.where(pop == lab)[0]
+        if len(idx) > max_cells_per_pop:
+            idx = np.sort(rng.choice(idx, max_cells_per_pop, replace=False))
+        keep.append(idx)
+    keep = np.concatenate(keep) if keep else np.array([], int)
+    adata = adata[keep].copy()
+    pop = pop[keep]
+    if (pop == "P").sum() < 50:
+        raise RuntimeError(f"insufficient pathogenic cells: {int((pop=='P').sum())}")
+
+    # Raw counts, same guard as the scorer: detection must mean "a molecule was
+    # captured", which is only true of an integer count matrix.
+    if "counts" in adata.layers:
+        adata.X = adata.layers["counts"].copy()
+    elif adata.raw is not None and adata.raw.n_vars == adata.n_vars:
+        adata.X = adata.raw.X.copy()
+
+    names = (adata.var["feature_name"] if "feature_name" in adata.var
+             else adata.var_names).to_numpy().astype(str)
+    pos = {g: i for i, g in enumerate(names)}
+    found = [g for g in cand if g in pos]
+    missing = [g for g in cand if g not in pos]
+    if missing:
+        print(f"[{key}] not in var: {missing}")
+    if not found:
+        raise RuntimeError(f"{key}: none of the candidate genes are in this matrix")
+
+    cols = [pos[g] for g in found]
+    X = adata.X.tocsc() if hasattr(adata.X, "tocsc") else adata.X
+    sub = X[:, cols]
+    sub = np.asarray(sub.todense()) if hasattr(sub, "todense") else np.asarray(sub)
+    det = (sub >= 1).astype(np.uint8)
+
+    df = pd.DataFrame(det, columns=found)
+    df["pop"] = pop.astype(str)
+    df["donor"] = adata.obs[ncol].astype(str).to_numpy()
+    outp = f"{DATA}/{key}_codetect.parquet"
+    df.to_parquet(outp, index=False)
+    vol.commit()
+
+    counts = {p: int((pop == p).sum()) for p in ("P", "H", "B") if (pop == p).any()}
+    print(f"[{key}] wrote {outp}: {len(df)} cells x {len(found)} genes, pops={counts}")
+    return {"cohort": key, "genes": found, "missing": missing,
+            "cells": int(len(df)), "cell_counts": counts,
+            "n_donors": {p: int(len(set(df.loc[df["pop"] == p, "donor"]))) for p in counts}}
+
+
+@app.function(image=image, volumes={DATA: vol}, timeout=9000, memory=131072, cpu=8.0)
 def ingest_h5ad(
     url: str = "",
     out_name: str = "ipf_adams",

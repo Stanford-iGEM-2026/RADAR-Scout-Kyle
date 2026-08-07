@@ -1,5 +1,9 @@
 // Shared helpers: brand colors, formatting, CSV export, chart-SVG/PNG download.
 
+// Sentinel disease key for the cross-organ convergence view. It is not a disease,
+// so it never appears in the manifest — the selector injects it separately.
+export const MAGIC_KEY = '__magic_bullet__'
+
 export const COLORS = {
   crimson: '#8e1918',
   crimsonSoft: '#b45150',
@@ -14,11 +18,11 @@ export const COLORS = {
 
 // Component fields shown across list / filters / compare.
 export const COMPONENTS = [
-  { key: 'RACS', label: 'RACS' },
+  { key: 'spec_score', label: 'Sensor' },
+  { key: 'DSS', label: 'DSS' },
+  { key: 'log2FC', label: 'log2FC' },
+  { key: 'detect_P', label: 'Detect %' },
   { key: 'Sep', label: 'Sep' },
-  { key: 'Feas', label: 'Feas' },
-  { key: 'Repro', label: 'Repro' },
-  { key: 'OffMax', label: 'OffMax' },
 ]
 
 // The ways a target can be ranked. Each carries the exact formula it computes and a
@@ -49,23 +53,6 @@ export const RANK_METRICS = {
       ['coverage(g) = 0.5 + 0.5·(cohorts with the gene / all cohorts)', 'A gene found in 1 of 4 cohorts cannot outrank one reproduced in all 4.'],
     ],
   },
-  RACS: {
-    key: 'RACS',
-    label: 'RACS',
-    long: 'RADAR compatibility',
-    d: 3,
-    color: '#8e1918',
-    scale: 'Product of four factors, each 0–1. Higher is better. Magnitudes are provisional until the Hill curve is calibrated.',
-    formula: 'RACS(g) = Sep × Feas × Repro × (1 − OffMax)',
-    summary:
-      'The end-to-end sensor score: a target must be specific AND reach the activation threshold AND repeat across donors AND stay quiet off-target. Multiplicative, so any single failure kills it.',
-    terms: [
-      ['Sep', 'Donor-level AUC separating pathogenic donors from off-target donors. 0.5 = no separation, 1.0 = perfect.'],
-      ['Feas', 'Mean RADAR activation in pathogenic cells at the operating threshold — does the target actually clear the threshold?'],
-      ['Repro', '1 − CV of activation across pathogenic donors. Fires in every patient → high; driven by one patient → low.'],
-      ['OffMax', 'Worst-case activation in any off-target population (healthy, bystander cell types). Worst-case, not averaged — a sensor firing anywhere off-target is unsafe.'],
-    ],
-  },
   DSS: {
     key: 'DSS',
     label: 'DSS',
@@ -89,7 +76,7 @@ export const RANK_METRICS = {
     scale: 'Unbounded, ≥ 0. This is the most RADAR-native metric.',
     formula: 'Sensor(g) = max(log2FC, 0) × max(detection_P − detection_ref, 0) / 100',
     summary:
-      'Rewards near-binary targets: ON in most pathogenic cells, OFF in healthy ones — exactly what a thresholded RNA sensor needs. This is what surfaced ADAM12 (92% of keloid myofibroblasts vs 3% of normal scar).',
+      'Rewards near-binary targets: ON in most pathogenic cells, OFF in healthy ones.',
     terms: [
       ['log2FC', 'Fold-change in expression level, pathogenic vs reference.'],
       ['detection_P − detection_ref', 'Difference in the percentage of cells expressing the gene at all. A level change is not enough — the sensor needs the gene present in the cell.'],
@@ -154,9 +141,9 @@ function downloadBlob(blob, filename) {
 export function exportCsv(rows, filename = 'racs_table.csv') {
   if (!rows.length) return
   const cols = [
-    'gene', 'RACS', 'DSS', 'Sep', 'Feas', 'Repro', 'OffMax',
-    'detect_P', 'log2FC', 'FDR', 'celltype_spec', 'disease_spec',
-    'k_op', 'Youden_J', 'n_donors', 'act_P', 'act_H', 'act_B', 'act_R',
+    'gene', 'spec_score', 'DSS', 'Sep', 'Repro', 'log2FC', 'detect_P', 'detect_H',
+    'delta_detect', 'tpm_P', 'tpm_H', 'tpm_B', 'FDR', 'p_value',
+    'celltype_spec', 'disease_spec', 'n_donors',
   ]
   const present = cols.filter((c) => c in rows[0])
   const header = present.join(',')

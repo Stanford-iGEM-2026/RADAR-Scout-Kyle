@@ -15,14 +15,19 @@ import { COLORS, fmt } from '../lib/utils'
 // all within the brand family (no foreign accent colors).
 const SERIES_COLORS = [COLORS.crimson, COLORS.teal, COLORS.crimsonSoft, COLORS.tealSoft]
 
+// Measured quantities only — the Hill-derived rows (RACS / Feas / OffMax / k_op)
+// were removed along with RACS itself.
 const ROWS = [
-  { key: 'RACS', label: 'RACS', racs: true },
+  { key: 'spec_score', label: 'Sensor', racs: true },
+  { key: 'DSS', label: 'DSS', d: 2 },
+  { key: 'log2FC', label: 'Log2FC', d: 2 },
+  { key: 'detect_P', label: 'Detect % · pathogenic', d: 1 },
+  { key: 'delta_detect', label: 'Δ detect %', d: 1 },
+  { key: 'tpm_P', label: 'TPM · pathogenic', d: 0 },
+  { key: 'tpm_H', label: 'TPM · healthy', d: 0 },
+  { key: 'tpm_B', label: 'TPM · bystander', d: 0 },
   { key: 'Sep', label: 'Sep' },
-  { key: 'Feas', label: 'Feas' },
   { key: 'Repro', label: 'Repro' },
-  { key: 'OffMax', label: 'OffMax' },
-  { key: 'k_op', label: 'k_op', d: 1 },
-  { key: 'Youden_J', label: 'Youden J', d: 2 },
   { key: 'n_donors', label: 'Donors', d: 0 },
 ]
 
@@ -58,7 +63,7 @@ export default function ComparePanel({ genes, onRemove, onClear }) {
   }
 
   // Grouped bar: one category per component, one bar per gene.
-  const comps = ['Sep', 'Feas', 'Repro', 'OffMax', 'RACS']
+  const comps = ['spec_score', 'DSS', 'log2FC', 'Sep', 'Repro']
   const chartData = comps.map((c) => {
     const row = { component: c }
     genes.forEach((g) => {
@@ -116,9 +121,9 @@ export default function ComparePanel({ genes, onRemove, onClear }) {
 
       <ChartCard
         title="Component comparison"
-        sub="Grouped by RACS factor"
+        sub="Grouped by ranking component"
         filename="compare_components"
-        note="Higher is better for Sep / Feas / Repro / RACS; lower is better for OffMax."
+        note="Higher is better on every component shown."
       >
         <ResponsiveContainer width="100%" height={280}>
           <BarChart data={chartData} margin={{ top: 12, right: 16, bottom: 4, left: -8 }} barGap={2}>
@@ -136,7 +141,7 @@ export default function ComparePanel({ genes, onRemove, onClear }) {
                 key={g.gene}
                 dataKey={g.gene}
                 fill={SERIES_COLORS[i % SERIES_COLORS.length]}
-                radius={[2, 2, 0, 0]}
+                radius={[0, 0, 0, 0]}
                 isAnimationActive={false}
                 maxBarSize={26}
               />

@@ -68,7 +68,7 @@ export default function CellTypeExpressionPanel({ data, gene, pathogenicHint }) 
         {data.comparability && !data.same_dataset ? (
           <div
             style={{
-              border: `1px solid ${COLORS.border}`, borderRadius: 4, background: '#FBF3F2',
+              border: `1px solid ${COLORS.border}`, borderRadius: 0, background: '#FBF3F2',
               padding: '9px 12px', marginBottom: 12, fontSize: 11.5, lineHeight: 1.5,
             }}
           >
@@ -87,7 +87,7 @@ export default function CellTypeExpressionPanel({ data, gene, pathogenicHint }) 
             {sel ? (
               <div
                 style={{
-                  border: `1px solid ${COLORS.border}`, borderLeft: 'none', borderRadius: 4,
+                  border: `1px solid ${COLORS.border}`, borderLeft: 'none', borderRadius: 0,
                   background: sel.ratio >= 1 ? '#F2F7F5' : '#FBF3F2',
                   padding: '10px 12px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.55,
                 }}
@@ -149,7 +149,7 @@ export default function CellTypeExpressionPanel({ data, gene, pathogenicHint }) 
                       </td>
                       <td style={{ padding: '5px 8px 5px 0' }}>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ flex: 1, height: 9, background: '#f0f0f0', borderRadius: 2, overflow: 'hidden' }}>
+                          <span style={{ flex: 1, height: 9, background: '#f0f0f0', borderRadius: 0, overflow: 'hidden' }}>
                             <span style={{ display: 'block', width: `${w}%`, height: '100%',
                               background: target ? COLORS.crimson : COLORS.tealSoft }} />
                           </span>

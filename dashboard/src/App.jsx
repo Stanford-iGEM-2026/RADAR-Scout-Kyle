@@ -10,9 +10,11 @@ import CrossCohortPanel from './components/CrossCohortPanel'
 import FormulaPanel from './components/FormulaPanel'
 import ComparisonPanel from './components/ComparisonPanel'
 import CellTypeExpressionPanel from './components/CellTypeExpressionPanel'
-import { RANK_METRICS, exportCsv, hasCol, extent } from './lib/utils'
+import MagicBulletPanel from './components/MagicBulletPanel'
+import AndGatePanel from './components/AndGatePanel'
+import { RANK_METRICS, MAGIC_KEY, exportCsv, hasCol, extent } from './lib/utils'
 
-const BASE_FILTERS = { RACS: 0, Feas: 0, Sep: 0, Repro: 0, OffMax: 1, detect_P: 0, log2FC: 0 }
+const BASE_FILTERS = { Sep: 0, Repro: 0, detect_P: 0, log2FC: 0, tpm_P: 0 }
 
 // Non-gene keys inside a umap record; everything else is an expression column.
 const UMAP_META_KEYS = new Set(['UMAP1', 'UMAP2', 'cell_type', 'pop', 'donor'])
@@ -26,6 +28,8 @@ export default function App() {
   const [volcano, setVolcano] = useState(null)
   const [ctExpr, setCtExpr] = useState(null)
   const [crossCohort, setCrossCohort] = useState(null)
+  const [magic, setMagic] = useState(null)
+  const [andGate, setAndGate] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
@@ -51,8 +55,16 @@ export default function App() {
       fetch(`${base}data/cross_cohort.json`)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
+      fetch(`${base}data/magic_bullet.json`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch(`${base}data/and_gate.json`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
     ])
-      .then(([manifest, xc]) => {
+      .then(([manifest, xc, mb, ag]) => {
+        setMagic(mb)
+        setAndGate(ag)
         const list = manifest?.diseases || []
         setDiseases(list)
         setCrossCohort(xc)
@@ -61,13 +73,18 @@ export default function App() {
       .catch((e) => setError(e.message))
   }, [])
 
+  const isMagic = activeKey === MAGIC_KEY
   const info = useMemo(
-    () => (diseases && activeKey ? diseases.find((d) => d.key === activeKey) : null),
-    [diseases, activeKey],
+    () => (diseases && activeKey && !isMagic ? diseases.find((d) => d.key === activeKey) : null),
+    [diseases, activeKey, isMagic],
   )
 
   // ---- load the selected disease's gene records (+ umap if present) --------- //
   useEffect(() => {
+    if (isMagic) {
+      setLoading(false)
+      return
+    }
     if (!info) return
     let cancelled = false
     setLoading(true)
@@ -125,13 +142,20 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [info])
+  }, [info, isMagic])
 
   const hasFDR = useMemo(() => hasCol(genes, 'FDR'), [genes])
+
+  // The AND-gate profile is computed per cohort; surface the one belonging to
+  // whichever disease tab is open.
+  const gateData = useMemo(() => {
+    if (!andGate || !info) return null
+    return Object.values(andGate).find((g) => g.disease_key === info.key) || null
+  }, [andGate, info])
   const isKeloid = info?.disease === 'keloid'
 
   // if the active rank metric isn't available for this disease, fall back to the
-  // first metric that is (Consensus normally; RACS for a cohort without it).
+  // first metric that is (Consensus normally).
   useEffect(() => {
     if (genes && !hasCol(genes, rankMetric)) {
       const fallback = Object.keys(RANK_METRICS).find((k) => hasCol(genes, k))
@@ -157,6 +181,7 @@ export default function App() {
     return {
       detect_P: extent(genes, 'detect_P'),
       log2FC: extent(genes, 'log2FC'),
+      tpm_P: extent(genes, 'tpm_P'),
     }
   }, [genes])
 
@@ -175,16 +200,13 @@ export default function App() {
     // Component metrics may be absent for some cohorts (e.g. Repro in PF); treat
     // a missing value as "passes" so the default (0) filters never hide genes.
     const geq = (v, t) => v === undefined || v === null || v >= t
-    const leq = (v, t) => v === undefined || v === null || v <= t
     let out = ranked.filter(
       (g) =>
-        geq(g.RACS, filters.RACS) &&
-        geq(g.Feas, filters.Feas) &&
         geq(g.Sep, filters.Sep) &&
         geq(g.Repro, filters.Repro) &&
-        leq(g.OffMax, filters.OffMax) &&
         geq(g.detect_P, filters.detect_P) &&
-        geq(g.log2FC, filters.log2FC),
+        geq(g.log2FC, filters.log2FC) &&
+        geq(g.tpm_P, filters.tpm_P),
     )
     if (q) out = out.filter((g) => g.gene.toLowerCase().includes(q))
     const dir = sortDir === 'desc' ? -1 : 1
@@ -206,13 +228,11 @@ export default function App() {
 
   const activeFilterCount = useMemo(() => {
     let n = 0
-    if (filters.RACS > 0) n++
-    if (filters.Feas > 0) n++
     if (filters.Sep > 0) n++
     if (filters.Repro > 0) n++
-    if (filters.OffMax < 1) n++
     if (filters.detect_P > 0) n++
     if (filters.log2FC > 0) n++
+    if (filters.tpm_P > 0) n++
     return n
   }, [filters])
 
@@ -250,8 +270,7 @@ export default function App() {
       setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))
     } else {
       setSortKey(key)
-      // OffMax reads best ascending (lower is better); others descending.
-      setSortDir(key === 'OffMax' ? 'asc' : 'desc')
+      setSortDir('desc')
     }
   }
 
@@ -263,6 +282,29 @@ export default function App() {
     })
 
   const selectGene = (g) => {
+    setSelected(g)
+    setCompareOpen(false)
+  }
+
+  // From the convergence view, open a gene in whichever organ ranks it highest —
+  // that is the cohort where the evidence for it is strongest.
+  const openGeneInBestOrgan = (g) => {
+    const rec = (magic?.genes || []).find((x) => x.gene === g)
+    let target = null
+    if (rec) {
+      let best = Infinity
+      for (const [organ, v] of Object.entries(rec.per_organ || {})) {
+        if (v?.rank != null && v.rank < best) {
+          best = v.rank
+          target = organ
+        }
+      }
+    }
+    const d = target
+      ? (diseases || []).find((x) => x.disease === target)
+      : (diseases || [])[0]
+    if (d) setActiveKey(d.key)
+    setQuery(g)
     setSelected(g)
     setCompareOpen(false)
   }
@@ -303,9 +345,10 @@ export default function App() {
         loading={loading}
       />
 
-      <ComparisonPanel info={info} />
+      {isMagic ? null : <ComparisonPanel info={info} />}
 
       {/* rank-metric toggle */}
+      {isMagic ? null : (
       <div className="rank-toggle-bar">
         <div className="rank-toggle">
           <span className="rt-label">Rank by</span>
@@ -324,10 +367,13 @@ export default function App() {
           </div>
         </div>
       </div>
+      )}
 
-      <FormulaPanel rankMetric={rankMetric} />
+      {isMagic ? null : <FormulaPanel rankMetric={rankMetric} />}
 
-      {loading ? (
+      {isMagic ? (
+        <MagicBulletPanel data={magic} onSelectGene={openGeneInBestOrgan} />
+      ) : loading ? (
         <div className="loading">
           Loading {info?.disease}
           {info?.n_cohorts ? ` · ${info.n_cohorts} cohort${info.n_cohorts > 1 ? 's' : ''}` : ''}…
@@ -419,6 +465,13 @@ export default function App() {
                 data={ctExpr}
                 gene={selected}
                 pathogenicHint={info?.cohorts?.[0]?.comparison?.cell_type}
+              />
+            ) : null}
+            {gateData ? (
+              <AndGatePanel
+                data={gateData}
+                selectedGene={selected}
+                onSelectGene={selectGene}
               />
             ) : null}
             {hasFDR || hasCol(genes, 'p_value') ? (

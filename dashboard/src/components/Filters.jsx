@@ -1,15 +1,13 @@
 import { useState } from 'react'
 
 // Collapsible threshold filters.
-//  - Four MIN sliders on the 0–1 RACS components (RACS, Feas, Sep, Repro)
-//  - one MAX slider (OffMax)
-//  - detection-frequency MIN (detect_P, %) and log2FC MIN, scaled to the data.
-// Reports how many filters are non-default.
+// Every slider here is computed directly from measured expression. The old
+// RACS / Feas / OffMax sliders were removed with RACS itself: all three are
+// outputs of the Hill activation curve, whose parameters are not fit to our
+// data, so filtering on them would silently discard genes on a guess.
 const MIN_FIELDS = [
-  { key: 'RACS', label: 'RACS' },
-  { key: 'Feas', label: 'Feas' },
-  { key: 'Sep', label: 'Sep' },
-  { key: 'Repro', label: 'Repro' },
+  { key: 'Sep', label: 'Sep', max: 1, step: 0.01, d: 2 },
+  { key: 'Repro', label: 'Repro', max: 1, step: 0.01, d: 2 },
 ]
 
 export default function Filters({ filters, setFilters, activeCount, defaults, bounds }) {
@@ -20,6 +18,7 @@ export default function Filters({ filters, setFilters, activeCount, defaults, bo
 
   const dp = bounds?.detect_P || [0, 100]
   const fc = bounds?.log2FC || [0, 6]
+  const tp = bounds?.tpm_P || [0, 1000]
 
   return (
     <div className="panel">
@@ -38,32 +37,19 @@ export default function Filters({ filters, setFilters, activeCount, defaults, bo
                 id={`flt-${f.key}`}
                 type="range"
                 min="0"
-                max="1"
-                step="0.01"
+                max={f.max}
+                step={f.step}
                 value={filters[f.key]}
                 onChange={(e) => update(f.key, Number(e.target.value))}
               />
-              <span className="thresh">{filters[f.key].toFixed(2)}</span>
+              <span className="thresh">{filters[f.key].toFixed(f.d)}</span>
             </div>
           ))}
-          <div className="slider-row">
-            <label htmlFor="flt-OffMax">OffMax ≤</label>
-            <input
-              id="flt-OffMax"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={filters.OffMax}
-              onChange={(e) => update('OffMax', Number(e.target.value))}
-            />
-            <span className="thresh">{filters.OffMax.toFixed(2)}</span>
-          </div>
 
           <div className="filters-divider" />
 
           <div className="slider-row">
-            <label htmlFor="flt-detect">detect_P ≥</label>
+            <label htmlFor="flt-detect">Detect % ≥</label>
             <input
               id="flt-detect"
               type="range"
@@ -76,7 +62,7 @@ export default function Filters({ filters, setFilters, activeCount, defaults, bo
             <span className="thresh">{filters.detect_P.toFixed(0)}%</span>
           </div>
           <div className="slider-row">
-            <label htmlFor="flt-log2fc">log2FC ≥</label>
+            <label htmlFor="flt-log2fc">Log2FC ≥</label>
             <input
               id="flt-log2fc"
               type="range"
@@ -88,10 +74,24 @@ export default function Filters({ filters, setFilters, activeCount, defaults, bo
             />
             <span className="thresh">{filters.log2FC.toFixed(1)}</span>
           </div>
+          <div className="slider-row">
+            <label htmlFor="flt-tpm">TPM ≥</label>
+            <input
+              id="flt-tpm"
+              type="range"
+              min="0"
+              max={Math.ceil(tp[1])}
+              step="5"
+              value={filters.tpm_P}
+              onChange={(e) => update('tpm_P', Number(e.target.value))}
+            />
+            <span className="thresh">{filters.tpm_P.toFixed(0)}</span>
+          </div>
 
           <div className="filters-actions">
             <span className="muted" style={{ fontSize: 12 }}>
-              Off-target ceiling + detection floor keep housekeeping / sparse genes out.
+              Detection floor and TPM floor keep sparse genes out. All four are measured
+              quantities — nothing here passes through the activation model.
             </span>
             <button className="link-btn" onClick={reset}>
               Reset

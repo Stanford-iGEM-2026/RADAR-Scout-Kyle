@@ -24,7 +24,7 @@ export default function ComparisonPanel({ info }) {
       </div>
       <div className="panel-body" style={{ padding: '14px 16px' }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}>
-          <div style={{ flex: '1 1 260px', border: `1px solid ${COLORS.border}`, borderLeft: `3px solid ${COLORS.crimson}`, borderRadius: 4, padding: '10px 12px' }}>
+          <div style={{ flex: '1 1 260px', border: `1px solid ${COLORS.border}`, borderLeft: `3px solid ${COLORS.crimson}`, borderRadius: 0, padding: '10px 12px' }}>
             <div style={{ fontSize: 11, letterSpacing: 0.4, color: COLORS.crimson, fontWeight: 700 }}>
               PATHOGENIC (P)
             </div>
@@ -38,7 +38,7 @@ export default function ComparisonPanel({ info }) {
 
           <div style={{ display: 'flex', alignItems: 'center', fontSize: 20, color: COLORS.muted }}>vs</div>
 
-          <div style={{ flex: '1 1 260px', border: `1px solid ${COLORS.border}`, borderLeft: `3px solid ${COLORS.teal}`, borderRadius: 4, padding: '10px 12px' }}>
+          <div style={{ flex: '1 1 260px', border: `1px solid ${COLORS.border}`, borderLeft: `3px solid ${COLORS.teal}`, borderRadius: 0, padding: '10px 12px' }}>
             <div style={{ fontSize: 11, letterSpacing: 0.4, color: COLORS.teal, fontWeight: 700 }}>
               REFERENCE ({anyBystander ? 'H / B' : 'H'})
             </div>

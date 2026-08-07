@@ -1,19 +1,18 @@
 import { RANK_METRICS, fmt } from '../lib/utils'
 
-// Candidate sort columns, in display order. Only the four headline rankings —
-// the RACS sub-factors (Sep/Feas/Repro/OffMax) are diagnostics, not orderings,
-// and belong in the detail panel.
+// Candidate sort columns, in display order. Only the headline rankings — the
+// per-population diagnostics belong in the detail panel. RACS is gone: it is a
+// product of Hill activations, and the Hill curve is not fit to our data.
 const SORT_CANDIDATES = [
   { key: 'RCS', label: 'Consensus' },
   { key: 'DSS', label: 'DSS' },
   { key: 'spec_score', label: 'Sensor' },
-  { key: 'RACS', label: 'RACS' },
+  { key: 'tpm_P', label: 'TPM' },
 ]
 
 // Left ranked list. Rows show rank, italic gene name, a slim bar for the active
 // rank metric, and its numeric value. The bar/value follow whichever metric is
-// active (crimson for pooled/RACS, teal for DSS). Sortable by any present
-// column; clicking selects.
+// active. Sortable by any present column; clicking selects.
 export default function GeneList({
   genes,
   maxMetric,
@@ -96,7 +95,7 @@ export default function GeneList({
                       style={{
                         marginLeft: 6,
                         padding: '1px 5px',
-                        borderRadius: 3,
+                        borderRadius: 0,
                         fontSize: 10,
                         fontWeight: 600,
                         letterSpacing: 0.2,
