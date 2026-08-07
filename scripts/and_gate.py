@@ -30,6 +30,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from jsonio import write_json
 
 OUT = Path("outputs")
 DASH = Path("dashboard/public/data")
@@ -215,7 +218,7 @@ def main(cohorts: list[str] | None = None):
 
     if payload:
         DASH.mkdir(parents=True, exist_ok=True)
-        json.dump(payload, open(DASH / "and_gate.json", "w"))
+        write_json(payload, DASH / "and_gate.json")
         print(f"\nwrote {DASH/'and_gate.json'} ({len(payload)} cohorts)")
 
 

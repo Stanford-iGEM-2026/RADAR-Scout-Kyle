@@ -18,6 +18,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # make radar_scout importable
+sys.path.insert(0, str(Path(__file__).resolve().parent))       # sibling helpers
+
+from jsonio import write_json
 
 OUT = Path("outputs")
 DASH = Path("dashboard/public/data")
@@ -248,7 +251,7 @@ def main():
                     "cohorts": [{"key": c["key"], "cohort": c.get("cohort") or c["key"],
                                  "cell_type": c.get("cell_type"),
                                  "comparison": c.get("comparison")} for c in cohorts]})
-    json.dump({"diseases": out}, open(DASH / "diseases.json", "w"), indent=2)
+    write_json({"diseases": out}, DASH / "diseases.json", indent=2)
 
     # ---- absolute per-cell-type abundance for candidate triggers ---------------
     # Which profile parquet backs which disease tab. The scorer only reports a single
@@ -276,11 +279,11 @@ def main():
         meta_p = OUT / f"{stem}_celltype_expr_meta.json"
         pm = json.load(open(meta_p)) if meta_p.exists() else {}
         dkey = dis.replace(" ", "_") + "_pooled"
-        json.dump({"source": pm.get("source", ""), "same_dataset": pm.get("same_dataset", False),
-                   "comparability": pm.get("comparability", ""),
-                   "genes": sorted(pr["gene"].unique().tolist()),
-                   "rows": pr.to_dict(orient="records")},
-                  open(DASH / f"{dkey}_celltype_expr.json", "w"))
+        write_json({"source": pm.get("source", ""), "same_dataset": pm.get("same_dataset", False),
+                    "comparability": pm.get("comparability", ""),
+                    "genes": sorted(pr["gene"].unique().tolist()),
+                    "rows": pr.to_dict(orient="records")},
+                   DASH / f"{dkey}_celltype_expr.json")
         print(f"  celltype profile: {dis} -> {len(pr)} rows, {pr['cell_type'].nunique()} cell types")
 
     cc = OUT / "cross_cohort_DSS.csv"

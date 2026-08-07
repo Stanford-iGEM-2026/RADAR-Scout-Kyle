@@ -28,6 +28,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from jsonio import write_json
 
 OUT = Path("outputs")
 DASH = Path("dashboard/public/data")
@@ -256,7 +259,7 @@ def build():
         "genes": json.loads(df[df["n_organs"] >= 2].head(260).to_json(orient="records")),
     }
     DASH.mkdir(parents=True, exist_ok=True)
-    json.dump(payload, open(DASH / "magic_bullet.json", "w"))
+    write_json(payload, DASH / "magic_bullet.json")
 
     print(f"\n  organs: {', '.join(label[k] for k in names)}")
     print(f"  shared-by-k: {by_k}")
