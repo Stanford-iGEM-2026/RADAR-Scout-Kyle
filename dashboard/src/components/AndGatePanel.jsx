@@ -3,7 +3,6 @@ import {
   ScatterChart, Scatter, XAxis, YAxis, ZAxis, CartesianGrid, ResponsiveContainer, Tooltip,
 } from 'recharts'
 import ChartCard from './ChartCard'
-import Disclosure from './Disclosure'
 import { COLORS, fmt } from '../lib/utils'
 
 const pct = (v) => (v == null || Number.isNaN(v) ? '—' : `${(v * 100).toFixed(1)}%`)
@@ -259,73 +258,6 @@ export default function AndGatePanel({ data, selectedGene, onSelectGene }) {
           </ChartCard>
         </div>
 
-        <Disclosure
-          title="How the combinations are evaluated"
-          sub="Real per-cell co-detection — not marginal rates multiplied together"
-        >
-          <p className="prov-lead">
-            An AND gate fires only in cells where every input is present. Whether that helps depends
-            entirely on how much the inputs overlap, which is a per-cell quantity: the ranked tables
-            elsewhere in this portal store only marginal detection rates, and multiplying those
-            assumes the genes fire independently.
-          </p>
-          <ol className="prov-steps">
-            <li>
-              <span className="prov-n">01</span>
-              <div>
-                <h4>Back to the cells</h4>
-                <p>
-                  For each cohort the top candidates are re-extracted from the raw count matrix as a
-                  per-cell detection matrix — one row per cell, one bit per gene, detection meaning
-                  at least one captured molecule, the same convention the scorer uses. Combinations
-                  are then counted, never inferred.
-                </p>
-              </div>
-            </li>
-            <li>
-              <span className="prov-n">02</span>
-              <div>
-                <h4>Donor-aware rates</h4>
-                <p>
-                  The ON rate is computed within each donor and then averaged across donors, with
-                  donors contributing fewer than 10 cells dropped. Counting cells directly would let
-                  one heavily-sampled patient decide which combination wins.
-                </p>
-              </div>
-            </li>
-            <li>
-              <span className="prov-n">03</span>
-              <div>
-                <h4>Two criteria, because they disagree</h4>
-                <p>
-                  Youden J is coverage minus worst leak, and rewards firing broadly. Selectivity is
-                  the coverage-to-leak ratio, and is what bounds off-target toxicity. AND-gating
-                  almost always trades the first for the second, so both rankings are shown and the
-                  choice is left to the designer rather than hidden in a composite.
-                </p>
-              </div>
-            </li>
-            <li>
-              <span className="prov-n">04</span>
-              <div>
-                <h4>Co-dependence is reported, not assumed</h4>
-                <p>
-                  The co-dependence column is observed co-detection divided by the independence
-                  prediction. Values above 1 mean the two genes mark largely the same cells, so the
-                  gate costs coverage without buying much specificity. This is the column that would
-                  be invisible — and silently assumed to be 1.0 — in any analysis built from
-                  marginal rates alone.
-                </p>
-              </div>
-            </li>
-          </ol>
-          <p className="prov-src">
-            Source: <code>modal_app/census_pull.py::codetect_h5ad</code> (per-cell extraction) ·{' '}
-            <code>scripts/and_gate.py</code> (combinatorics). Coverage floor{' '}
-            {pct(data.min_coverage)} — a gate firing in fewer target cells than that is not a usable
-            sensor regardless of its selectivity.
-          </p>
-        </Disclosure>
       </div>
     </div>
   )

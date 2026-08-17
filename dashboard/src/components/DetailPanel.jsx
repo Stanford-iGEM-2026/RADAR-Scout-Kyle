@@ -309,7 +309,6 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
           sub="Detection difference vs fold-change · point size ∝ Sensor score"
           filename={`${gene.gene}_sensor_space`}
           full
-          note="Both axes are calibration-independent, and their product IS the Sensor score — so the shaded corner (top quartile on both) contains the top-ranked targets. The selected gene is crimson."
         >
           <ResponsiveContainer width="100%" height={340}>
             <ScatterChart margin={{ top: 16, right: 24, bottom: 32, left: 8 }}>
@@ -391,7 +390,6 @@ export default function DetailPanel({ gene, allGenes, rank, cohorts = [] }) {
               </span>
             </>
           }
-          note={offTargetRatio ? `${gene.gene} is ${offTargetRatio.toFixed(1)}x more abundant in pathogenic cells than in the worst off-target population. Absolute TPM from our own cohorts — no activation model involved, so nothing here depends on the uncalibrated Hill curve.` : "Absolute abundance in pathogenic vs worst off-target population."}
         >
           <ResponsiveContainer width="100%" height={210}>
             <BarChart data={offTarget} margin={{ top: 8, right: 12, bottom: 4, left: -12 }}>
